@@ -518,7 +518,11 @@ void alloc_only_pool_clear(struct AllocOnlyPool *pool) {
 
 void *alloc_only_pool_alloc(struct AllocOnlyPool *pool, s32 size) {
     u8 *addr;
-    u32 s = size;
+    // ARM cannot do unaligned 32-bit accesses. Without this, graph nodes
+    // allocated back-to-back eventually land on a 2-byte boundary and the
+    // game crashes with SIGBUS when loading a new area (e.g. entering the
+    // castle).
+    u32 s = ALIGN8(size);
     if (pool->lastBlockSize - pool->lastBlockNextPos < s) {
         struct AllocOnlyPoolBlock *block;
         u32 nextSize = pool->lastBlockSize * 2;

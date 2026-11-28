@@ -22,7 +22,9 @@ static bool audio_sdl_init(void) {
     want.channels = 2;
     want.samples = 512;
     want.callback = NULL;
-    dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    // Let SDL pick a rate supported by the device (Fire TV often wants 48 kHz).
+    // SDL will resample the 32 kHz game audio automatically.
+    dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     if (dev == 0) {
         fprintf(stderr, "SDL_OpenAudio error: %s\n", SDL_GetError());
         return false;

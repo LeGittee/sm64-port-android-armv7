@@ -30,20 +30,23 @@ struct ConfigOption {
  *Config options and default values
  */
 bool configFullscreen            = false;
-// Keyboard mappings (scancode values)
-unsigned int configKeyA          = 0x26;
-unsigned int configKeyB          = 0x33;
-unsigned int configKeyStart      = 0x39;
-unsigned int configKeyR          = 0x36;
-unsigned int configKeyZ          = 0x25;
-unsigned int configKeyCUp        = 0x148;
-unsigned int configKeyCDown      = 0x150;
-unsigned int configKeyCLeft      = 0x14B;
-unsigned int configKeyCRight     = 0x14D;
-unsigned int configKeyStickUp    = 0x11;
-unsigned int configKeyStickDown  = 0x1F;
-unsigned int configKeyStickLeft  = 0x1E;
-unsigned int configKeyStickRight = 0x20;
+// Fire TV remote mappings. These private codes are produced directly by
+// gfx_sdl2.c translate_scancode() on Android.
+// DPAD center = A, Menu = START, Back = B, DPAD = move.
+// Enter/RETURN is deliberately A too: Android reports gamepad Cross as RETURN.
+unsigned int configKeyA          = 0x200;
+unsigned int configKeyB          = 0x202;
+unsigned int configKeyStart      = 0x201;
+unsigned int configKeyR          = 0x205; // R1 / R2
+unsigned int configKeyZ          = 0x204; // L1 / L2
+unsigned int configKeyCUp        = 0x220;
+unsigned int configKeyCDown      = 0x221;
+unsigned int configKeyCLeft      = 0x222;
+unsigned int configKeyCRight     = 0x223;
+unsigned int configKeyStickUp    = 0x210;
+unsigned int configKeyStickDown  = 0x211;
+unsigned int configKeyStickLeft  = 0x212;
+unsigned int configKeyStickRight = 0x213;
 
 
 static const struct ConfigOption options[] = {
@@ -200,6 +203,24 @@ void configfile_load(const char *filename) {
     }
 
     fclose(file);
+
+#ifdef __ANDROID__
+    // A config saved by an older build must not override the Fire TV / gamepad
+    // mappings baked into this port.
+    configKeyA = 0x200;
+    configKeyB = 0x202;
+    configKeyStart = 0x201;
+    configKeyR = 0x205;
+    configKeyZ = 0x204;
+    configKeyCUp = 0x220;
+    configKeyCDown = 0x221;
+    configKeyCLeft = 0x222;
+    configKeyCRight = 0x223;
+    configKeyStickUp = 0x210;
+    configKeyStickDown = 0x211;
+    configKeyStickLeft = 0x212;
+    configKeyStickRight = 0x213;
+#endif
 }
 
 // Writes the config file to 'filename'

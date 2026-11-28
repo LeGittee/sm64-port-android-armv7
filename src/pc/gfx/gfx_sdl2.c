@@ -144,7 +144,11 @@ int test_vsync(void) {
     SDL_GL_SwapWindow(wnd);
     end = SDL_GetTicks();
 
-    float average = 4.0 * 1000.0 / (end - start);
+    Uint32 elapsed = end - start;
+    if (elapsed == 0) {
+        elapsed = 1;
+    }
+    float average = 4.0 * 1000.0 / elapsed;
 
     vsync_enabled = 1;
 #ifndef __ANDROID__
@@ -160,17 +164,30 @@ int test_vsync(void) {
         vsync_enabled = 0;
     }
 #else
-    /*Android's vsync seems finicky but timer based sync seems unusable too.
-     * I think vsync does kind of work but not half-vsync and stuff like that.
-     * Let's try to render multiple times if neccessary to lower the framerate.
-     * I don't think this is a great solution but it works.*/
-    render_multiplier = (average + 15) / 30;
-    if (render_multiplier == 0)
-        render_multiplier = 1;
+    /* Keep the game at 30 Hz. SDL_GL_SetSwapInterval(1) paces rendering at the
+     * display rate, so a 60 Hz display needs two renders per game frame. The
+     * original probe could return 0 (division by zero) and produce a huge
+     * multiplier, hence the guard above and the clamp below. */
+    vsync_enabled = 1;
+    int multiplier = (int)((average + 15.0f) / 30.0f);
+    if (multiplier < 1) {
+        multiplier = 1;
+    }
+    if (multiplier > 4 || average > 200.0f) {
+        // Unusable probe result (Fire TV sometimes reports nonsense). 60 Hz is
+        // the safe assumption for this stick.
+        multiplier = 2;
+    }
+    render_multiplier = multiplier;
 #endif
 }
 
 static void gfx_sdl_init(const char *game_name, bool start_in_fullscreen) {
+    // Disable the HIDAPI gamepad driver on Android: it claims the DualShock 4
+    // but cannot open it over Bluetooth here, making it invisible to SDL.
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "0");
+
     SDL_Init(SDL_INIT_VIDEO);
 
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
@@ -247,6 +264,32 @@ static void gfx_sdl_get_dimensions(uint32_t *width, uint32_t *height) {
 }
 
 static int translate_scancode(int scancode) {
+#ifdef __ANDROID__
+    // Fire TV remote / Android TV keys. Use private codes that cannot collide
+    // with the desktop scancode table used by the config file.
+    switch (scancode) {
+        case SDL_SCANCODE_SELECT: return 0x200; // DPAD center / remote OK = A
+        case SDL_SCANCODE_MENU:   return 0x201; // Menu button = START
+        case SDL_SCANCODE_ESCAPE: return 0x202; // Back = B
+        case SDL_SCANCODE_UP:     return 0x210;
+        case SDL_SCANCODE_DOWN:   return 0x211;
+        case SDL_SCANCODE_LEFT:   return 0x212;
+        case SDL_SCANCODE_RIGHT:  return 0x213;
+        case SDL_SCANCODE_RETURN: return 0x200; // Android gamepad Cross is reported as RETURN: A, not START
+        case SDL_SCANCODE_AC_BACK:return 0x202;
+        // Buttons that SDL Android injects as keyboard keys when the pad is not
+        // registered as a joystick. See button_to_scancode() in SDL_sysjoystick.c.
+        case SDL_SCANCODE_F13: return 0x202; // Square (X) = B
+        case SDL_SCANCODE_F14: return 0x200; // Triangle (Y) = A
+        case SDL_SCANCODE_F15: return 0x204; // L1 = Z
+        case SDL_SCANCODE_F16: return 0x205; // R1 = R
+        case SDL_SCANCODE_F17: return 0x201; // Options / START
+        case SDL_SCANCODE_F18: return 0x202; // Share / Select / Back
+        case SDL_SCANCODE_F20: return 0x204; // L2 = Z
+        case SDL_SCANCODE_F21: return 0x205; // R2 = R
+        default: break;
+    }
+#endif
     if (scancode < 512) {
         return inverted_scancode_table[scancode];
     } else {
@@ -347,12 +390,20 @@ static bool gfx_sdl_start_frame(void) {
 static void sync_framerate_with_timer(void) {
     // Number of milliseconds a frame should take (30 fps)
     const Uint32 FRAME_TIME = 1000 / 30;
-    static Uint32 last_time;
-    Uint32 elapsed = SDL_GetTicks() - last_time;
+    static Uint32 next_time = 0;
+    Uint32 now = SDL_GetTicks();
 
-    if (elapsed < FRAME_TIME)
-        SDL_Delay(FRAME_TIME - elapsed);
-    last_time += FRAME_TIME;
+    if (next_time == 0) {
+        next_time = now;
+    }
+    next_time += FRAME_TIME;
+
+    if (now < next_time) {
+        SDL_Delay(next_time - now);
+    } else {
+        // We were late (or resuming after a pause): resynchronise.
+        next_time = now + FRAME_TIME;
+    }
 }
 
 static void gfx_sdl_swap_buffers_begin(void) {
